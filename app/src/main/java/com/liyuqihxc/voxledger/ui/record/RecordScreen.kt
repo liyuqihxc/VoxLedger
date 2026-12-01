@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -42,14 +41,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -71,6 +68,7 @@ import java.time.LocalDate
 fun RecordScreen(
     onBack: () -> Unit,
     onSaved: () -> Unit,
+    onManual: () -> Unit,
     viewModel: RecordViewModel = viewModel(
         factory = RecordViewModel.factory(rememberAppContainer(), androidx.compose.ui.platform.LocalContext.current),
     ),
@@ -86,6 +84,7 @@ fun RecordScreen(
     val engineReady by viewModel.engineReady.collectAsStateWithLifecycle()
     val modelReady by viewModel.modelReady.collectAsStateWithLifecycle()
     val downloadProgress by viewModel.downloadProgress.collectAsStateWithLifecycle()
+    val tripNames by viewModel.tripNames.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     var hasPermission by remember {
@@ -96,12 +95,9 @@ fun RecordScreen(
     }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
-    ) { granted -> hasPermission = granted }
-
-    LaunchedEffect(Unit) {
-        if (!hasPermission) {
-            permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-        }
+    ) { granted ->
+        hasPermission = granted
+        if (granted) viewModel.startRecording()
     }
 
     Scaffold(
@@ -113,6 +109,7 @@ fun RecordScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
+                actions = { OutlinedButton(onClick = onManual) { Text("手动记一笔") } },
             )
         },
         bottomBar = {
@@ -154,21 +151,24 @@ fun RecordScreen(
                 }
             }
 
-            if (modelReady) {
-                item {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = inputText,
-                            onValueChange = viewModel::updateInputText,
-                            modifier = Modifier.weight(1f),
-                            label = { Text("说一句或输入，如：午饭花了35块") },
-                            minLines = 2,
-                            maxLines = 4,
-                        )
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = viewModel::updateInputText,
+                        modifier = Modifier.weight(1f),
+                        label = { Text("输入一句话，如：午饭花了35块") },
+                        minLines = 2,
+                        maxLines = 4,
+                    )
+                    if (modelReady) {
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(
-                            onClick = { viewModel.toggleRecording() },
-                            enabled = hasPermission && engineReady,
+                            onClick = {
+                                if (hasPermission) viewModel.toggleRecording()
+                                else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            },
+                            enabled = engineReady,
                         ) {
                             if (isRecording) {
                                 Text("停止", fontSize = 13.sp)
@@ -177,60 +177,59 @@ fun RecordScreen(
                             }
                         }
                     }
-                    if (isRecording) {
-                        Text(
-                            "正在聆听… ${partialText.ifBlank { "" }}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
-                    }
-                    if (!engineReady) {
-                        Text(
-                            "离线识别引擎加载中…",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 4.dp),
-                        )
+                }
+                if (isRecording) {
+                    Text(
+                        "正在聆听… $partialText",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                if (modelReady && !engineReady) {
+                    Text(
+                        "离线识别引擎加载中…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+
+            item {
+                Button(
+                    onClick = viewModel::parse,
+                    enabled = !isParsing && inputText.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (isParsing) {
+                        CircularProgressIndicator(Modifier.width(20.dp).height(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("解析中…")
+                    } else {
+                        Text("解析")
                     }
                 }
             }
 
-            if (modelReady) {
+            warnings.forEach { warning ->
                 item {
-                    Button(
-                        onClick = viewModel::parse,
-                        enabled = !isParsing && inputText.isNotBlank(),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        if (isParsing) {
-                            CircularProgressIndicator(Modifier.width(20.dp).height(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text("解析中…")
-                        } else {
-                            Text("解析")
-                        }
-                    }
-                }
-
-                warnings.forEach { warning ->
-                    item {
-                        Text(
-                            "⚠ $warning",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                        )
-                    }
-                }
-
-                itemsIndexed(drafts, key = { index, _ -> index }) { index, draft ->
-                    DraftEditorCard(
-                        draft = draft,
-                        generation = parseCount,
-                        onChange = { viewModel.updateDraft(index, it) },
-                        onRemove = { viewModel.removeDraft(index) },
+                    Text(
+                        "⚠ $warning",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
                     )
                 }
+            }
+
+            itemsIndexed(drafts, key = { index, _ -> index }) { index, draft ->
+                TransactionDraftCard(
+                    draft = draft,
+                    generation = parseCount,
+                    tripNames = tripNames,
+                    onChange = { viewModel.updateDraft(index, it) },
+                    onRemove = { viewModel.removeDraft(index) },
+                )
             }
         }
     }
@@ -272,11 +271,12 @@ private fun DownloadModelCard(
 }
 
 @Composable
-private fun DraftEditorCard(
+internal fun TransactionDraftCard(
     draft: TransactionDraft,
-    generation: Int,
+    tripNames: List<String>,
     onChange: (TransactionDraft) -> Unit,
-    onRemove: () -> Unit,
+    generation: Int = 0,
+    onRemove: (() -> Unit)? = null,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -284,14 +284,19 @@ private fun DraftEditorCard(
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TypeSelector(draft.type, onChange = { onChange(draft.copy(type = it)) })
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = onRemove) {
-                    Icon(
-                        Icons.Default.Delete,
-                        contentDescription = "移除",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Box(Modifier.weight(1f)) {
+                    TypeSelector(draft.type, onChange = {
+                        onChange(draft.copy(type = it, category = Categories.validFor(it, draft.category)))
+                    })
+                }
+                if (onRemove != null) {
+                    IconButton(onClick = onRemove) {
+                        Icon(
+                            Icons.Default.Delete,
+                            contentDescription = "移除",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 
@@ -338,6 +343,23 @@ private fun DraftEditorCard(
                     label = { Text("出差事由/名称（可选）") },
                     singleLine = true,
                 )
+                if (tripNames.isNotEmpty()) {
+                    var showTrips by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { showTrips = true }) { Text("选已有事由") }
+                        DropdownMenu(expanded = showTrips, onDismissRequest = { showTrips = false }) {
+                            tripNames.forEach { name ->
+                                DropdownMenuItem(
+                                    text = { Text(name) },
+                                    onClick = {
+                                        onChange(draft.copy(tripName = name))
+                                        showTrips = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -369,6 +391,7 @@ private fun AmountField(
     var amountText by remember(generation) {
         mutableStateOf(draft.amountCents?.let { Money.formatCents(it) } ?: "")
     }
+    val invalid = amountText.isNotBlank() && (draft.amountCents ?: 0L) <= 0L
     OutlinedTextField(
         value = amountText,
         onValueChange = { text ->
@@ -379,10 +402,8 @@ private fun AmountField(
         label = { Text("金额") },
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true,
-        isError = amountText.isNotBlank() && Money.parseToCents(amountText) == null,
-        supportingText = if (amountText.isNotBlank() && Money.parseToCents(amountText) == null) {
-            { Text("无法识别金额") }
-        } else null,
+        isError = invalid,
+        supportingText = if (invalid) ({ Text("请输入大于 0 的有效金额") }) else null,
     )
 }
 
@@ -403,8 +424,9 @@ private fun DateField(
             onChange(draft.copy(date = parsed))
         },
         modifier = Modifier.fillMaxWidth(),
-        label = { Text("日期（如 昨天 / 11-18 / 2026-11-18）") },
+        label = { Text("日期（如 昨天 / 11月18日 / 2026-11-18）") },
         singleLine = true,
+        isError = dateText.isNotBlank() && draft.date == null,
     )
 }
 

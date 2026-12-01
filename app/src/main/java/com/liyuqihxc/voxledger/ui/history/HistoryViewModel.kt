@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 
 class HistoryViewModel(private val repository: TransactionRepository) : ViewModel() {
 
@@ -32,10 +31,6 @@ class HistoryViewModel(private val repository: TransactionRepository) : ViewMode
 
     fun setFilter(type: TransactionType?) {
         filter.value = type
-    }
-
-    fun delete(tx: Transaction) {
-        viewModelScope.launch { repository.delete(tx) }
     }
 
     companion object {

@@ -47,13 +47,11 @@ object Money {
             .replace("￥", "")
             .replace(" ", "")
             .trim()
-        val m = Regex("^(-?\\d+)(?:\\.(\\d{1,2}))?$").find(cleaned) ?: return null
-        val whole = m.groupValues[1].toLongOrNull() ?: return null
-        val frac = m.groupValues[2]
-        return when {
-            frac.isEmpty() -> whole * 100
-            frac.length == 1 -> whole * 100 + frac.toLong() * 10
-            else -> whole * 100 + frac.take(2).toLong()
+        if (!Regex("-?\\d+(?:\\.\\d{1,2})?").matches(cleaned)) return null
+        return try {
+            BigDecimal(cleaned).movePointRight(2).longValueExact()
+        } catch (_: ArithmeticException) {
+            null
         }
     }
 
@@ -115,7 +113,11 @@ object Money {
             }
         }
 
-        return yuan * 100 + jiao * 10 + fen
+        return try {
+            Math.addExact(Math.addExact(Math.multiplyExact(yuan, 100), Math.multiplyExact(jiao, 10)), fen)
+        } catch (_: ArithmeticException) {
+            null
+        }
     }
 
     /** Format cents as a plain decimal string, e.g. 3500 -> "35.00". */

@@ -31,6 +31,8 @@ import com.liyuqihxc.voxledger.ui.rememberAppContainer
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HistoryScreen(
+    onTransaction: (Long) -> Unit,
+    onDelete: (Long) -> Unit,
     viewModel: HistoryViewModel = viewModel(factory = HistoryViewModel.factory(rememberAppContainer())),
 ) {
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
@@ -82,8 +84,9 @@ fun HistoryScreen(
                     items(transactions, key = { it.id }) { tx ->
                         TransactionRow(
                             tx = tx,
+                            onClick = { onTransaction(tx.id) },
                             trailing = {
-                                IconButton(onClick = { viewModel.delete(tx) }) {
+                                IconButton(onClick = { onDelete(tx.id) }) {
                                     Icon(
                                         Icons.Default.Delete,
                                         contentDescription = "删除",

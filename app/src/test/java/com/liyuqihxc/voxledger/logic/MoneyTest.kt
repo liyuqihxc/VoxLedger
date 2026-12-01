@@ -46,6 +46,14 @@ class MoneyTest {
     }
 
     @Test
+    fun `preserves the decimal sign and rejects overflowing amounts`() {
+        assertEquals(-50L, Money.parseToCents("-0.50"))
+        assertEquals(-155L, Money.parseToCents("-1.55"))
+        assertNull(Money.parseToCents("92233720368547759"))
+        assertNull(Money.parseToCents("92233720368547759块"))
+    }
+
+    @Test
     fun `formats cents`() {
         assertEquals("35.00", Money.formatCents(3500))
         assertEquals("0.50", Money.formatCents(50))

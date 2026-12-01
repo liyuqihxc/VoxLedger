@@ -1,8 +1,11 @@
 package com.liyuqihxc.voxledger.model
 
+import kotlinx.serialization.Serializable
+
 /**
  * The kind of a transaction. The sign of the amount is derived from [sign].
  */
+@Serializable
 enum class TransactionType(val label: String) {
     EXPENSE("支出"),
     INCOME("收入"),

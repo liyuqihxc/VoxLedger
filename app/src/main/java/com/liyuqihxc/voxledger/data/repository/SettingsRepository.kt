@@ -2,6 +2,7 @@ package com.liyuqihxc.voxledger.data.repository
 
 import android.content.Context
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.liyuqihxc.voxledger.data.security.ApiKeyStore
@@ -25,6 +26,7 @@ class SettingsRepository(
         val API_KEY = stringPreferencesKey("api_key_encrypted")
         val MODEL = stringPreferencesKey("model")
         val SPEECH_ENGINE = stringPreferencesKey("speech_engine")
+        val INCLUDE_BUSINESS = booleanPreferencesKey("include_business")
     }
 
     /** Decrypted DeepSeek API key, or null when unset. */
@@ -37,6 +39,13 @@ class SettingsRepository(
 
     val speechEngine: Flow<String> = context.dataStore.data
         .map { prefs -> prefs[Keys.SPEECH_ENGINE] ?: ENGINE_SYSTEM }
+
+    val includeBusiness: Flow<Boolean> = context.dataStore.data
+        .map { prefs -> prefs[Keys.INCLUDE_BUSINESS] ?: true }
+
+    suspend fun setIncludeBusiness(include: Boolean) {
+        context.dataStore.edit { it[Keys.INCLUDE_BUSINESS] = include }
+    }
 
     suspend fun setApiKey(key: String) {
         val trimmed = key.trim()

@@ -22,6 +22,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.liyuqihxc.voxledger.data.repository.MonthSummary
 import com.liyuqihxc.voxledger.logic.Money
 import com.liyuqihxc.voxledger.ui.components.TransactionRow
 import com.liyuqihxc.voxledger.ui.rememberAppContainer
@@ -40,11 +42,13 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun HomeScreen(
     onRecord: () -> Unit,
+    onTransaction: (Long) -> Unit,
     viewModel: HomeViewModel = viewModel(factory = HomeViewModel.factory(rememberAppContainer())),
 ) {
     val yearMonth by viewModel.yearMonth.collectAsStateWithLifecycle()
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val transactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val includeBusiness by viewModel.includeBusiness.collectAsStateWithLifecycle()
 
     val monthLabel = yearMonth.format(DateTimeFormatter.ofPattern("yyyy年M月"))
 
@@ -77,7 +81,7 @@ fun HomeScreen(
                 .padding(padding),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
         ) {
-            item { SummaryCard(summary) }
+            item { SummaryCard(summary, includeBusiness, viewModel::setIncludeBusiness) }
             item { Spacer(Modifier.height(16.dp)) }
 
             if (transactions.isEmpty()) {
@@ -91,7 +95,7 @@ fun HomeScreen(
                 }
             } else {
                 items(transactions, key = { it.id }) { tx ->
-                    TransactionRow(tx = tx)
+                    TransactionRow(tx = tx, onClick = { onTransaction(tx.id) })
                 }
             }
         }
@@ -99,13 +103,28 @@ fun HomeScreen(
 }
 
 @Composable
-private fun SummaryCard(summary: com.liyuqihxc.voxledger.data.repository.MonthSummary) {
+private fun SummaryCard(
+    summary: MonthSummary,
+    includeBusiness: Boolean,
+    onIncludeBusiness: (Boolean) -> Unit,
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
     ) {
         Column(Modifier.padding(16.dp)) {
-            Text("本月结余", style = MaterialTheme.typography.labelMedium)
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("本月结余", style = MaterialTheme.typography.labelMedium)
+                FilterChip(
+                    selected = includeBusiness,
+                    onClick = { onIncludeBusiness(!includeBusiness) },
+                    label = { Text(if (includeBusiness) "计入出差" else "排除出差") },
+                )
+            }
             Text(
                 Money.formatYuan(summary.balanceCents),
                 style = MaterialTheme.typography.headlineMedium,

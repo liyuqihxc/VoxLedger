@@ -7,6 +7,8 @@ import com.liyuqihxc.voxledger.data.remote.DeepSeekClient
 import com.liyuqihxc.voxledger.data.remote.DeepSeekTransactionParser
 import com.liyuqihxc.voxledger.data.remote.TransactionParser
 import com.liyuqihxc.voxledger.data.repository.SettingsRepository
+import com.liyuqihxc.voxledger.data.repository.BackupRepository
+import com.liyuqihxc.voxledger.data.repository.InvoiceRepository
 import com.liyuqihxc.voxledger.data.repository.TransactionRepository
 import com.liyuqihxc.voxledger.data.security.ApiKeyStore
 import okhttp3.OkHttpClient
@@ -24,8 +26,9 @@ class AppContainer(context: Context) {
     val database: AppDatabase = AppDatabase.getInstance(appContext)
     val apiKeyStore: ApiKeyStore = ApiKeyStore()
     val settingsRepository: SettingsRepository = SettingsRepository(appContext, apiKeyStore)
-    val transactionRepository: TransactionRepository =
-        TransactionRepository(database.transactionDao())
+    val transactionRepository = TransactionRepository(database)
+    val invoiceRepository = InvoiceRepository(appContext, database, transactionRepository)
+    val backupRepository = BackupRepository(appContext, database, transactionRepository, invoiceRepository)
 
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)

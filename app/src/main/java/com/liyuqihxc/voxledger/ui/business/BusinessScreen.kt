@@ -17,6 +17,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -30,15 +31,19 @@ import com.liyuqihxc.voxledger.ui.rememberAppContainer
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BusinessScreen(
+    onTransaction: (Long) -> Unit,
+    onInvoiceLibrary: () -> Unit,
+    onTransactionInvoices: (Long) -> Unit,
     viewModel: BusinessViewModel = viewModel(factory = BusinessViewModel.factory(rememberAppContainer())),
 ) {
-    val trips by viewModel.trips.collectAsStateWithLifecycle()
-    val selectedTrip by viewModel.selectedTripName.collectAsStateWithLifecycle()
-    val transactions by viewModel.transactions.collectAsStateWithLifecycle()
-    val totalCents by viewModel.totalCents.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
 
     Scaffold(
-        topBar = { TopAppBar(title = { Text("出差报销") }) },
+        topBar = {
+            TopAppBar(title = { Text("出差报销") }, actions = {
+                TextButton(onClick = onInvoiceLibrary) { Text("发票库") }
+            })
+        },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
@@ -54,7 +59,7 @@ fun BusinessScreen(
                     Column(Modifier.padding(16.dp)) {
                         Text("出差支出合计", style = MaterialTheme.typography.labelMedium)
                         Text(
-                            Money.formatYuan(totalCents),
+                            Money.formatYuan(state.totalCents),
                             style = MaterialTheme.typography.headlineMedium,
                             color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
@@ -62,46 +67,60 @@ fun BusinessScreen(
                 }
             }
 
-            if (trips.isNotEmpty()) {
+            if (state.trips.isNotEmpty() || state.missingOnly) {
                 item {
-                    LazyRow(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        item {
-                            FilterChip(
-                                selected = selectedTrip == null,
-                                onClick = { viewModel.selectTrip(null) },
-                                label = { Text("全部") },
-                            )
-                        }
-                        items(trips) { trip ->
-                            FilterChip(
-                                selected = selectedTrip == trip,
-                                onClick = { viewModel.selectTrip(trip) },
-                                label = { Text(trip) },
-                            )
-                        }
-                    }
+                    TripFilters(state.trips, state.selectedTrip, viewModel::selectTrip)
+                    FilterChip(
+                        selected = state.missingOnly,
+                        onClick = { viewModel.setMissingOnly(!state.missingOnly) },
+                        label = { Text("未关联发票") },
+                    )
                 }
             }
 
-            if (transactions.isEmpty()) {
+            if (state.transactions.isEmpty()) {
                 item {
                     Text(
-                        "暂无出差记录。记账时打开「出差」开关即可归入此处。",
+                        if (state.missingOnly) "当前筛选下没有未关联发票的记录"
+                        else "暂无出差记录。记账时打开「出差」开关即可归入此处。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = 24.dp),
                     )
                 }
             } else {
-                items(transactions, key = { it.id }) { tx ->
-                    TransactionRow(tx = tx)
+                items(state.transactions, key = { it.id }) { tx ->
+                    val count = state.invoiceCounts[tx.id] ?: 0
+                    TransactionRow(tx = tx, onClick = { onTransaction(tx.id) }, trailing = {
+                        TextButton(onClick = { onTransactionInvoices(tx.id) }) {
+                            Text(if (count == 0) "添加发票" else "$count 份发票")
+                        }
+                    })
                 }
             }
+        }
+    }
+}
+
+@Composable
+internal fun TripFilters(trips: List<String>, selected: String?, onSelect: (String?) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item {
+            FilterChip(
+                selected = selected == null,
+                onClick = { onSelect(null) },
+                label = { Text("全部") },
+            )
+        }
+        items(trips, key = { it }) { trip ->
+            FilterChip(
+                selected = selected == trip,
+                onClick = { onSelect(trip) },
+                label = { Text(trip.ifEmpty { "未填写事由" }) },
+            )
         }
     }
 }

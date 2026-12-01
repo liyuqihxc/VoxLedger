@@ -1,17 +1,33 @@
 package com.liyuqihxc.voxledger.data.repository
 
-import com.liyuqihxc.voxledger.data.local.TransactionDao
+import androidx.room.withTransaction
+import com.liyuqihxc.voxledger.data.local.AppDatabase
+import com.liyuqihxc.voxledger.data.local.InvoiceLink
+import com.liyuqihxc.voxledger.data.local.TransactionEntity
 import com.liyuqihxc.voxledger.data.local.toDomain
 import com.liyuqihxc.voxledger.data.local.toEntity
 import com.liyuqihxc.voxledger.model.Categories
 import com.liyuqihxc.voxledger.model.Transaction
 import com.liyuqihxc.voxledger.model.TransactionDraft
-import com.liyuqihxc.voxledger.model.TransactionType
+import com.liyuqihxc.voxledger.model.normalizedTripName
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
-class TransactionRepository(private val dao: TransactionDao) {
+class TransactionRepository(private val database: AppDatabase) {
+    private val dao = database.transactionDao()
+    private val invoices = database.invoiceDao()
+    private val writes = Mutex()
+    private var restoreGeneration = 0L
+
+    internal suspend fun <T> withLedgerLock(action: suspend () -> T): T =
+        writes.withLock { action() }
+
+    internal fun advanceRestoreGeneration() {
+        restoreGeneration++
+    }
 
     fun observeAll(): Flow<List<Transaction>> =
         dao.observeAll().map { list -> list.map { it.toDomain() } }
@@ -23,38 +39,47 @@ class TransactionRepository(private val dao: TransactionDao) {
     fun observeReimbursable(): Flow<List<Transaction>> =
         dao.observeReimbursable().map { list -> list.map { it.toDomain() } }
 
-    fun observeByTrip(tripName: String): Flow<List<Transaction>> =
-        dao.observeByTrip(tripName).map { list -> list.map { it.toDomain() } }
+    fun observe(id: Long): Flow<Transaction?> = dao.observeById(id).map { it?.toDomain() }
 
-    suspend fun getTripNames(): List<String> = dao.getTripNames()
-
-    suspend fun add(draft: TransactionDraft, sourceText: String): Long {
-        val tx = draft.toTransaction(sourceText)
-        return dao.insert(tx.toEntity())
-    }
+    fun observeTripNames(): Flow<List<String>> =
+        observeReimbursable().map { list -> list.mapNotNull { it.tripName.normalizedTripName() }.distinct() }
 
     suspend fun addAll(drafts: List<TransactionDraft>, sourceText: String): List<Long> {
         val entities = drafts
             .filter { it.isComplete }
             .map { it.toTransaction(sourceText).toEntity() }
-        return if (entities.isEmpty()) emptyList() else dao.insertAll(entities)
+        return if (entities.isEmpty()) emptyList() else withLedgerLock { dao.insertAll(entities) }
     }
 
-    suspend fun update(tx: Transaction) {
-        dao.update(tx.toEntity())
+    suspend fun addManual(draft: TransactionDraft) = withLedgerLock {
+        dao.insertAll(listOf(draft.toTransaction("").toEntity()))
     }
 
-    suspend fun delete(tx: Transaction) {
-        dao.delete(tx.toEntity())
+    suspend fun update(tx: Transaction, draft: TransactionDraft) = withLedgerLock {
+        val edited = draft.toTransaction(tx.sourceText)
+        dao.update(edited.copy(id = tx.id, createdAt = tx.createdAt).toEntity())
     }
 
-    suspend fun summary(start: LocalDate, end: LocalDate): MonthSummary {
-        val s = start.toEpochDay()
-        val e = end.toEpochDay()
-        val income = dao.sumByType(TransactionType.INCOME, s, e) +
-            dao.sumByType(TransactionType.REFUND, s, e)
-        val expense = dao.sumByType(TransactionType.EXPENSE, s, e)
-        return MonthSummary(incomeCents = income, expenseCents = expense)
+    suspend fun delete(id: Long): DeletedTransaction? = withLedgerLock {
+        database.withTransaction {
+            val transaction = dao.getById(id) ?: return@withTransaction null
+            val linkedIds = invoices.invoiceIdsForTransaction(id)
+            dao.deleteById(id)
+            DeletedTransaction(transaction, linkedIds, restoreGeneration)
+        }
+    }
+
+    suspend fun undoDelete(deleted: DeletedTransaction): Boolean = withLedgerLock {
+        if (deleted.generation != restoreGeneration) return@withLedgerLock false
+        database.withTransaction {
+            val id = deleted.transaction.id
+            if (dao.getById(id) != null) return@withTransaction false
+            dao.insertRestored(listOf(deleted.transaction))
+            invoices.link(deleted.invoiceIds.mapNotNull { invoiceId ->
+                invoices.get(invoiceId)?.let { InvoiceLink(id, invoiceId) }
+            })
+            true
+        }
     }
 
     private fun TransactionDraft.toTransaction(sourceText: String): Transaction = Transaction(
@@ -65,9 +90,15 @@ class TransactionRepository(private val dao: TransactionDao) {
         date = date ?: LocalDate.now(),
         sourceText = sourceText,
         reimbursable = reimbursable,
-        tripName = tripName?.takeIf { it.isNotBlank() },
+        tripName = tripName.normalizedTripName().takeIf { reimbursable },
     )
 }
+
+class DeletedTransaction internal constructor(
+    internal val transaction: TransactionEntity,
+    internal val invoiceIds: List<String>,
+    internal val generation: Long,
+)
 
 data class MonthSummary(
     val incomeCents: Long,

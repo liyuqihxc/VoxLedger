@@ -15,8 +15,10 @@ import com.liyuqihxc.voxledger.model.TransactionDraft
 import com.liyuqihxc.voxledger.speech.SherpaOnnxEngine
 import com.liyuqihxc.voxledger.speech.SpeechRecognitionEngine
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -41,6 +43,8 @@ class RecordViewModel(
 
     private val _drafts = MutableStateFlow<List<TransactionDraft>>(emptyList())
     val drafts: StateFlow<List<TransactionDraft>> = _drafts.asStateFlow()
+    val tripNames = repository.observeTripNames()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _warnings = MutableStateFlow<List<String>>(emptyList())
     val warnings: StateFlow<List<String>> = _warnings.asStateFlow()
@@ -181,8 +185,10 @@ class RecordViewModel(
 
     fun removeDraft(index: Int) {
         val list = _drafts.value.toMutableList()
-        if (index in list.indices) list.removeAt(index)
+        if (index !in list.indices) return
+        list.removeAt(index)
         _drafts.value = list
+        _parseCount.value += 1
     }
 
     fun save(onSaved: () -> Unit) {

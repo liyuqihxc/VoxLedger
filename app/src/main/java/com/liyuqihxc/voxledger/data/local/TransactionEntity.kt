@@ -6,7 +6,9 @@ import com.liyuqihxc.voxledger.model.Transaction
 import com.liyuqihxc.voxledger.model.TransactionType
 import java.time.Instant
 import java.time.LocalDate
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "transactions")
 data class TransactionEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
